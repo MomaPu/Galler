@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Загрузка работы - Student Gallery{% endblock %}
+
+{% block content %}
+<div class="upload-container">
+    <div class="upload-header">
+        <h1><i class="fas fa-upload"></i> Загрузить новую работу</h1>
+        <p class="subtitle">Поделитесь своим творчеством с сообществом</p>
+    </div>
+
+    <div class="upload-card">
+        <form id="uploadForm" enctype="multipart/form-data">
+            <!-- Выбор файла -->
+            <div class="file-upload-area" id="fileDropArea">
+                <i class="fas fa-cloud-upload-alt"></i>
+                <h3>Перетащите файл сюда</h3>
+                <p>или нажмите для выбора файла</p>
+                <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.gif,.webp" hidden required>
+                <div class="btn btn-outline mt-3" onclick="document.getElementById('fileInput').click()">
+                    Выбрать файл
+                </div>
+                <p class="upload-hint">Максимальный размер: 10 MB</p>
+            </div>
+
+            <div class="file-preview" id="filePreview">
+                <img id="previewImage" src="" alt="Preview" class="preview-image">
+                <div class="file-info mt-3">
+                    <p id="fileName" class="file-name"></p>
+                    <p id="fileSize" class="file-size"></p>
+                </div>
+                <button type="button" class="btn btn-sm btn-danger mt-2" onclick="clearFile()">
+                    <i class="fas fa-trash"></i> Удалить
+                </button>
+            </div>
+
+            <!-- Детали работы -->
+            <div class="form-group">
+                <label for="title" class="form-label">Название работы *</label>
+                <input type="text" id="title" class="form-input"
+                       placeholder="Моя картина 'Рассвет над городом'" required
+                       minlength="3" maxlength="100">
+                <small class="form-hint">От 3 до 100 символов</small>
+            </div>
+
+            <div class="form-group">
+                <label for="description" class="form-label">Описание работы</label>
+                <textarea id="description" class="form-textarea"
+                          placeholder="Опишите свою работу, техники, вдохновение, материалы..."
+                          rows="4" maxlength="500"></textarea>
+                <small class="form-hint">До 500 символов. Расскажите о своей работе</small>
+            </div>
+
+            <!-- Информация об авторе -->
+            <div class="author-info">
+                <h3><i class="fas fa-user"></i> Информация об авторе</h3>
+                <div class="author-details">
+                    <p><strong>Автор:</strong> {{ current_user.full_name }}</p>
+                    <p><strong>Email:</strong> {{ current_user.email }}</p>
+                    <p><strong>Роль:</strong> <span class="user-role student">Студент</span></p>
+                </div>
+            </div>
+
+            <!-- Прогресс загрузки -->
+            <div class="upload-progress" id="uploadProgress">
+                <div class="progress-header">
+                    <h4><i class="fas fa-spinner fa-spin"></i> Загрузка...</h4>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+                </div>
+                <p id="progressText">Подготовка к загрузке...</p>
+            </div>
+
+            <!-- Кнопки -->
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
+                    <i class="fas fa-upload"></i> Опубликовать работу
+                </button>
+                <button type="button" class="btn btn-outline" onclick="window.history.back()">
+                    <i class="fas fa-times"></i> Отмена
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <div class="upload-info">
+        <h3><i class="fas fa-info-circle"></i> Что нужно знать перед загрузкой:</h3>
+        <div class="info-grid">
+            <div class="info-card">
+                <i class="fas fa-check-circle"></i>
+                <h4>Требования к файлам</h4>
+                <ul>
+                    <li>Форматы: JPG, PNG, GIF, WebP</li>
+                    <li>Максимальный размер: 10 MB</li>
+                    <li>Рекомендуемое разрешение: от 800x600px</li>
+                </ul>
+            </div>
+            <div class="info-card">
+                <i class="fas fa-shield-alt"></i>
+                <h4>Авторские права</h4>
+                <p>Загружайте только оригинальные работы. Не нарушайте авторские права других людей.</p>
+            </div>
+            <div class="info-card">
+                <i class="fas fa-clock"></i>
+                <h4>Модерация</h4>
+                <p>Все работы проходят модерацию перед публикацией. Это может занять до 24 часов.</p>
+            </div>
+            <div class="info-card">
+                <i class="fas fa-comments"></i>
+                <h4>Обратная связь</h4>
+                <p>После публикации вы получите обратную связь от преподавателей и других студентов.</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/upload.js"></script>
+{% endblock %}

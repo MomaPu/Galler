@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Вход - Student Gallery{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h1><i class="fas fa-sign-in-alt"></i> Вход в систему</h1>
+            <p class="auth-subtitle">Войдите в свой аккаунт Student Gallery</p>
+        </div>
+
+        <!-- Форма входа -->
+        <form id="loginForm" class="auth-form">
+            <div class="form-group">
+                <label for="email" class="form-label">Email адрес</label>
+                <input type="email" id="email" name="email" class="form-input"
+                       placeholder="you@example.com" required>
+            </div>
+
+            <div class="form-group">
+                <label for="password" class="form-label">Пароль</label>
+                <input type="password" id="password" name="password" class="form-input"
+                       placeholder="Ваш пароль" required minlength="6">
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-block">
+                    <i class="fas fa-sign-in-alt"></i> Войти
+                </button>
+            </div>
+        </form>
+
+        <!-- Демо аккаунты -->
+        <div class="demo-accounts">
+            <h3><i class="fas fa-users"></i> Демо аккаунты для тестирования:</h3>
+            <div class="demo-grid">
+                <div class="demo-card">
+                    <h4><i class="fas fa-user-graduate"></i> Студент</h4>
+                    <p><strong>Email:</strong> student@example.com</p>
+                    <p><strong>Пароль:</strong> password123</p>
+                    <button class="btn btn-sm btn-outline quick-fill-btn" data-type="student">
+                        <i class="fas fa-bolt"></i> Быстро заполнить
+                    </button>
+                </div>
+                <div class="demo-card">
+                    <h4><i class="fas fa-chalkboard-teacher"></i> Преподаватель</h4>
+                    <p><strong>Email:</strong> teacher@example.com</p>
+                    <p><strong>Пароль:</strong> password123</p>
+                    <button class="btn btn-sm btn-outline quick-fill-btn" data-type="teacher">
+                        <i class="fas fa-bolt"></i> Быстро заполнить
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="auth-footer">
+            <p>Нет аккаунта? <a href="/register">Зарегистрироваться</a></p>
+            <p><a href="/" class="home-link"><i class="fas fa-home"></i> На главную</a></p>
+        </div>
+    </div>
+</div>
+{% endblock %}

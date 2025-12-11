@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+
+{% block title %}Главная - Student Gallery{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div class="hero-content">
+        <h1>🎨 Student Gallery</h1>
+        <p class="subtitle">Платформа для творчества, вдохновения и профессионального роста студентов</p>
+        <div class="hero-buttons">
+            <a href="/gallery" class="btn btn-primary btn-lg">
+                <i class="fas fa-images"></i> Исследовать галерею
+            </a>
+            <a href="/register" class="btn btn-secondary btn-lg">
+                <i class="fas fa-rocket"></i> Присоединиться бесплатно
+            </a>
+        </div>
+    </div>
+</section>
+
+<section class="stats-section">
+    <h2>Наше сообщество растет</h2>
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-number">{{ artworks_count }}</div>
+            <div class="stat-label">Творческих работ</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ users_count }}</div>
+            <div class="stat-label">Талантливых студентов</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">24/7</div>
+            <div class="stat-label">Доступность платформы</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">100%</div>
+            <div class="stat-label">Бесплатно навсегда</div>
+        </div>
+    </div>
+</section>
+
+{% if recent_artworks %}
+<section class="container">
+    <div class="section-header">
+        <h2>🔥 Последние работы</h2>
+        <p>Свежие творения нашего сообщества</p>
+    </div>
+    <div class="artworks-grid">
+        {% for artwork in recent_artworks %}
+        <div class="artwork-card fade-in" style="animation-delay: {{ loop.index * 0.1 }}s">
+            <div class="artwork-image-container">
+                <img src="{{ artwork.image_url }}" alt="{{ artwork.title }}" class="artwork-image">
+                <div class="artwork-overlay">
+                    <a href="{{ artwork.image_url }}" target="_blank" class="btn btn-primary">
+                        <i class="fas fa-expand"></i> Посмотреть
+                    </a>
+                </div>
+            </div>
+            <div class="artwork-content">
+                <h3>{{ artwork.title }}</h3>
+                <p class="artwork-description">
+                    {{ artwork.description if artwork.description else "Автор не добавил описание" }}
+                </p>
+                <div class="artwork-meta">
+                    <span><i class="fas fa-user"></i> Студент</span>
+                    <span><i class="fas fa-calendar"></i> {{ artwork.created_at[:10] }}</span>
+                </div>
+                <div class="artwork-stats">
+                    <button class="stat-btn like-btn">
+                        <i class="fas fa-heart"></i> {{ artwork.likes }}
+                    </button>
+                    <div class="stat-btn">
+                        <i class="fas fa-eye"></i> {{ artwork.views }}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="text-center mt-5">
+        <a href="/gallery" class="btn btn-outline">
+            <i class="fas fa-arrow-right"></i> Смотреть все работы
+        </a>
+    </div>
+</section>
+{% endif %}
+
+<section class="container" style="margin-top: 80px;">
+    <div class="section-header">
+        <h2>✨ Почему Student Gallery?</h2>
+        <p>Все, что нужно для творческого роста</p>
+    </div>
+    <div class="features-grid">
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-cloud-upload-alt"></i>
+            </div>
+            <h3>Безграничная загрузка</h3>
+            <p>Публикуйте неограниченное количество работ в высоком качестве</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-comments"></i>
+            </div>
+            <h3>Конструктивная критика</h3>
+            <p>Получайте обратную связь от преподавателей и коллег</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-chart-line"></i>
+            </div>
+            <h3>Аналитика просмотров</h3>
+            <p>Отслеживайте популярность своих работ</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">
+                <i class="fas fa-award"></i>
+            </div>
+            <h3>Портфолио в один клик</h3>
+            <p>Создайте профессиональное портфолио для работодателей</p>
+        </div>
+    </div>
+</section>
+
+<section class="cta-section">
+    <div class="container">
+        <div class="cta-content">
+            <h2>Готовы показать миру свой талант?</h2>
+            <p>Присоединяйтесь к тысячам студентов, которые уже делятся своим творчеством</p>
+            <a href="/register" class="btn btn-primary btn-lg">
+                <i class="fas fa-user-plus"></i> Начать бесплатно
+            </a>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .section-header {
+        text-align: center;
+        margin-bottom: 60px;
+    }
+
+    .section-header h2 {
+        font-size: 2.5rem;
+        margin-bottom: 15px;
+        background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    .section-header p {
+        color: var(--gray);
+        font-size: 1.1rem;
+    }
+
+    .features-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 30px;
+        margin-top: 40px;
+    }
+
+    .feature-card {
+        background: white;
+        padding: 40px 30px;
+        border-radius: var(--radius);
+        text-align: center;
+        transition: var(--transition);
+        box-shadow: var(--shadow);
+    }
+
+    .feature-card:hover {
+        transform: translateY(-10px);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .feature-icon {
+        width: 80px;
+        height: 80px;
+        background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 25px;
+        color: white;
+        font-size: 2rem;
+    }
+
+    .feature-card h3 {
+        font-size: 1.5rem;
+        margin-bottom: 15px;
+        color: var(--dark);
+    }
+
+    .feature-card p {
+        color: var(--gray);
+        line-height: 1.6;
+    }
+
+    .cta-section {
+        background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+        color: white;
+        padding: 100px 0;
+        margin-top: 100px;
+        border-radius: var(--radius);
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .cta-section::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M0,0V100H1000V0C850,50 650,50 500,50S150,50 0,0Z" fill="rgba(255,255,255,0.1)"/></svg>');
+        background-size: 100% 100px;
+        background-position: bottom;
+        background-repeat: no-repeat;
+    }
+
+    .cta-content h2 {
+        font-size: 3rem;
+        margin-bottom: 20px;
+    }
+
+    .cta-content p {
+        font-size: 1.2rem;
+        opacity: 0.9;
+        margin-bottom: 40px;
+        max-width: 600px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .cta-section .btn-primary {
+        background: white;
+        color: var(--primary);
+        font-weight: 600;
+    }
+
+    .cta-section .btn-primary:hover {
+        background: var(--light);
+        transform: translateY(-3px);
+    }
+</style>
+{% endblock %}

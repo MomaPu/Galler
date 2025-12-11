@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block title %}Галерея работ - Student Gallery{% endblock %}
+
+{% block extra_css %}
+<style>
+    .filters {
+        background: #f8f9fa;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 30px;
+    }
+    
+    .filter-group {
+        display: flex;
+        gap: 15px;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    
+    .filter-btn {
+        padding: 8px 16px;
+        border: 1px solid #ddd;
+        background: white;
+        border-radius: 5px;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+    
+    .filter-btn:hover, .filter-btn.active {
+        background: #4e54c8;
+        color: white;
+        border-color: #4e54c8;
+    }
+    
+    .search-box {
+        flex-grow: 1;
+        max-width: 300px;
+    }
+    
+    .search-input {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+    }
+    
+    .artworks-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+    
+    .status-badge {
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+    
+    .status-pending { background: #ffc107; color: #000; }
+    .status-approved { background: #28a745; color: white; }
+    .status-rejected { background: #dc3545; color: white; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1><i class="fas fa-images"></i> Галерея студенческих работ</h1>
+    <p class="subtitle">Всего работ: {{ artworks_count }}</p>
+</div>
+
+<div class="filters">
+    <div class="filter-group">
+        <button class="filter-btn active" data-filter="all">Все работы</button>
+        <button class="filter-btn" data-filter="approved">Одобренные</button>
+        <button class="filter-btn" data-filter="pending">На рассмотрении</button>
+        <div class="search-box">
+            <input type="text" class="search-input" placeholder="Поиск по названию или описанию..." id="searchInput">
+        </div>
+    </div>
+</div>
+
+<div class="artworks-header">
+    <h2>Список работ</h2>
+    <div class="sorting">
+        <select id="sortSelect" class="form-select">
+            <option value="newest">Сначала новые</option>
+            <option value="oldest">Сначала старые</option>
+            <option value="likes">По лайкам</option>
+            <option value="views">По просмотрам</option>
+        </select>
+    </div>
+</div>
+
+{% if artworks %}
+<div class="artworks-grid" id="artworksContainer">
+    {% for artwork in artworks %}
+    <div class="artwork-card" 
+         data-status="{{ artwork.status }}"
+         data-title="{{ artwork.title|lower }}"
+         data-description="{{ artwork.description|lower if artwork.description else '' }}"
+         data-date="{{ artwork.created_at }}"
+         data-likes="{{ artwork.likes }}"
+         data-views="{{ artwork.views }}">
+        <div class="artwork-image-container">
+            <img src="{{ artwork.image_url }}" alt="{{ artwork.title }}" class="artwork-image">
+            <div class="artwork-overlay">
+                <a href="{{ artwork.image_url }}" target="_blank" class="btn btn-sm btn-light">
+                    <i class="fas fa-expand"></i>
+                </a>
+            </div>
+        </div>
+        <div class="artwork-content">
+            <div class="artwork-header">
+                <h3>{{ artwork.title }}</h3>
+                <span class="status-badge status-{{ artwork.status }}">
+                    {% if artwork.status == 'pending' %}На рассмотрении
+                    {% elif artwork.status == 'approved' %}Одобрено
+                    {% elif artwork.status == 'rejected' %}Отклонено
+                    {% endif %}
+                </span>
+            </div>
+            
+            <p class="artwork-description">
+                {{ artwork.description if artwork.description else "Без описания" }}
+            </p>
+            
+            <div class="artwork-meta">
+                <div class="meta-item">
+                    <i class="fas fa-user"></i>
+                    <span>{{ artwork.student_name }}</span>
+                </div>
+                <div class="meta-item">
+                    <i class="fas fa-calendar"></i>
+                    <span>{{ artwork.created_at[:10] }}</span>
+                </div>
+            </div>
+            
+            <div class="artwork-stats">
+                <button class="stat-btn like-btn" data-id="{{ artwork.id }}">
+                    <i class="fas fa-heart"></i>
+                    <span class="count">{{ artwork.likes }}</span>
+                </button>
+                <div class="stat-btn">
+                    <i class="fas fa-eye"></i>
+                    <span class="count">{{ artwork.views }}</span>
+                </div>
+                <button class="stat-btn comment-btn" data-id="{{ artwork.id }}">
+                    <i class="fas fa-comment"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="no-results" id="noResults" style="display: none;">
+    <div class="empty-state">
+        <i class="fas fa-search fa-3x"></i>
+        <h3>Работ не найдено</h3>
+        <p>Попробуйте изменить параметры поиска или фильтры</p>
+    </div>
+</div>
+{% else %}
+<div class="empty-state">
+    <i class="fas fa-images fa-3x"></i>
+    <h3>В галерее пока нет работ</h3>
+    <p>Будьте первым, кто загрузит свою работу!</p>
+    <a href="/upload" class="btn btn-primary">Загрузить работу</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/gallery.js"></script>
+{% endblock %}

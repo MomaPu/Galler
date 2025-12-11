@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+
+{% block title %}Профиль - Student Gallery{% endblock %}
+
+{% block extra_css %}
+<style>
+    .profile-header {
+        background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+        color: white;
+        padding: 60px 40px;
+        border-radius: var(--radius);
+        margin-bottom: 40px;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .profile-header::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 100" preserveAspectRatio="none"><path d="M0,50Q250,0 500,50T1000,50V100H0Z" fill="rgba(255,255,255,0.1)"/></svg>');
+        background-size: 100% 100%;
+    }
+
+    .profile-info {
+        position: relative;
+        z-index: 1;
+    }
+
+    .avatar {
+        width: 120px;
+        height: 120px;
+        background: white;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 3rem;
+        color: var(--primary);
+        margin-bottom: 20px;
+        border: 5px solid white;
+        box-shadow: var(--shadow);
+    }
+
+    .profile-stats {
+        display: flex;
+        gap: 30px;
+        margin-top: 30px;
+    }
+
+    .stat-item {
+        text-align: center;
+    }
+
+    .stat-number {
+        font-size: 2rem;
+        font-weight: 800;
+    }
+
+    .stat-label {
+        font-size: 0.9rem;
+        opacity: 0.9;
+    }
+
+    .profile-content {
+        display: grid;
+        grid-template-columns: 300px 1fr;
+        gap: 40px;
+    }
+
+    .profile-sidebar {
+        background: white;
+        padding: 30px;
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+    }
+
+    .profile-details h3 {
+        margin-bottom: 20px;
+        color: var(--dark);
+    }
+
+    .detail-item {
+        margin-bottom: 15px;
+        padding-bottom: 15px;
+        border-bottom: 1px solid var(--gray-light);
+    }
+
+    .detail-label {
+        font-weight: 600;
+        color: var(--gray);
+        font-size: 0.9rem;
+    }
+
+    .detail-value {
+        color: var(--dark);
+        margin-top: 5px;
+    }
+
+    .user-role {
+        display: inline-block;
+        padding: 5px 12px;
+        background: var(--primary);
+        color: white;
+        border-radius: 20px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-top: 10px;
+    }
+
+    .user-role.student { background: var(--primary); }
+    .user-role.teacher { background: var(--secondary); }
+    .user-role.admin { background: var(--danger); }
+
+    .empty-works {
+        text-align: center;
+        padding: 60px 20px;
+        color: var(--gray);
+    }
+
+    .empty-works i {
+        font-size: 4rem;
+        margin-bottom: 20px;
+        color: var(--gray-light);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="profile-header">
+    <div class="profile-info">
+        <div class="avatar">
+            <i class="fas fa-user"></i>
+        </div>
+        <h1>{{ current_user.full_name }}</h1>
+        <p class="subtitle">{{ current_user.email }}</p>
+
+        <div class="profile-stats">
+            <div class="stat-item">
+                <div class="stat-number">{{ artworks_count }}</div>
+                <div class="stat-label">Работ</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number">{{ current_user.created_at[:10] }}</div>
+                <div class="stat-label">Дата регистрации</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-number">
+                    <span class="user-role {{ current_user.role }}">{{ current_user.role }}</span>
+                </div>
+                <div class="stat-label">Роль</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="profile-content">
+    <div class="profile-sidebar">
+        <div class="profile-details">
+            <h3>📋 Информация о профиле</h3>
+
+            <div class="detail-item">
+                <div class="detail-label">Полное имя</div>
+                <div class="detail-value">{{ current_user.full_name }}</div>
+            </div>
+
+            <div class="detail-item">
+                <div class="detail-label">Email адрес</div>
+                <div class="detail-value">{{ current_user.email }}</div>
+            </div>
+
+            <div class="detail-item">
+                <div class="detail-label">Роль в системе</div>
+                <div class="detail-value">
+                    <span class="user-role {{ current_user.role }}">{{ current_user.role }}</span>
+                </div>
+            </div>
+
+            <div class="detail-item">
+                <div class="detail-label">Дата регистрации</div>
+                <div class="detail-value">{{ current_user.created_at[:10] }}</div>
+            </div>
+
+            <div class="detail-item">
+                <div class="detail-label">Статус аккаунта</div>
+                <div class="detail-value">
+                    <span style="color: var(--success);">
+                        <i class="fas fa-check-circle"></i> Активен
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <div class="profile-actions mt-4">
+            <a href="/upload" class="btn btn-primary btn-block">
+                <i class="fas fa-upload"></i> Загрузить новую работу
+            </a>
+            <a href="/my-works" class="btn btn-outline btn-block mt-3">
+                <i class="fas fa-images"></i> Все мои работы
+            </a>
+        </div>
+    </div>
+
+    <div class="profile-main">
+        <h2>🖼️ Мои последние работы</h2>
+
+        {% if artworks %}
+        <div class="artworks-grid">
+            {% for artwork in artworks[-3:] %}
+            <div class="artwork-card">
+                <div class="artwork-image-container">
+                    <img src="{{ artwork.image_url }}" alt="{{ artwork.title }}" class="artwork-image">
+                    <div class="artwork-overlay">
+                        <a href="{{ artwork.image_url }}" target="_blank" class="btn btn-sm btn-primary">
+                            <i class="fas fa-expand"></i>
+                        </a>
+                    </div>
+                </div>
+                <div class="artwork-content">
+                    <h3>{{ artwork.title }}</h3>
+                    <p class="artwork-description">
+                        {{ artwork.description if artwork.description else "Без описания" }}
+                    </p>
+                    <div class="artwork-meta">
+                        <span><i class="fas fa-calendar"></i> {{ artwork.created_at[:10] }}</span>
+                        <span class="status-badge status-{{ artwork.status }}">
+                            {% if artwork.status == 'pending' %}На рассмотрении
+                            {% elif artwork.status == 'approved' %}Одобрено
+                            {% elif artwork.status == 'rejected' %}Отклонено
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="artwork-stats">
+                        <div class="stat-btn">
+                            <i class="fas fa-heart"></i> {{ artwork.likes }}
+                        </div>
+                        <div class="stat-btn">
+                            <i class="fas fa-eye"></i> {{ artwork.views }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if artworks_count > 3 %}
+        <div class="text-center mt-4">
+            <a href="/my-works" class="btn btn-outline">
+                <i class="fas fa-arrow-right"></i> Показать все работы ({{ artworks_count }})
+            </a>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="empty-works">
+            <i class="fas fa-images"></i>
+            <h3>У вас пока нет работ</h3>
+            <p>Загрузите свою первую работу и поделитесь творчеством с сообществом!</p>
+            <a href="/upload" class="btn btn-primary mt-3">
+                <i class="fas fa-upload"></i> Загрузить первую работу
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

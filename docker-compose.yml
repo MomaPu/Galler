@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  web:
+    build: .
+    container_name: student-gallery
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    volumes:
+      # Монтируем директории для данных и загрузок
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+      # Для разработки - монтируем исходный код
+      - ./app:/app/app
+      - ./client-profile:/app/client-profile
+      - ./run.py:/app/run.py
+    environment:
+      - PYTHONPATH=/app
+      - ENVIRONMENT=production
+      - DATABASE_URL=file:///app/data/db.sqlite
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
+      - UPLOAD_FOLDER=/app/uploads
+    env_file:
+      - .env
+    networks:
+      - student-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Опционально: можно добавить nginx для проксирования
+  nginx:
+    image: nginx:alpine
+    container_name: student-gallery-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - ./uploads:/usr/share/nginx/html/uploads:ro
+    depends_on:
+      - web
+    networks:
+      - student-network
+
+networks:
+  student-network:
+    driver: bridge
+
+volumes:
+  data:
+  uploads:

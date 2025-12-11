@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Student Gallery{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="/static/css/auth.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <a href="/" class="logo">
+                <i class="fas fa-palette"></i> Student Gallery
+            </a>
+            <div class="nav-links">
+                <a href="/gallery"><i class="fas fa-images"></i> Галерея</a>
+                {% if current_user %}
+                    <div class="user-menu">
+                        <a href="/profile" class="user-link">
+                            <i class="fas fa-user-circle"></i>
+                            <span>{{ current_user.full_name }}</span>
+                        </a>
+                        <div class="dropdown-menu">
+                            <a href="/profile"><i class="fas fa-user"></i> Профиль</a>
+                            <a href="/my-works"><i class="fas fa-images"></i> Мои работы</a>
+                            <a href="/upload"><i class="fas fa-upload"></i> Загрузить</a>
+                            <hr>
+                            <a href="/logout"><i class="fas fa-sign-out-alt"></i> Выйти</a>
+                        </div>
+                    </div>
+                {% else %}
+                    <a href="/login"><i class="fas fa-sign-in-alt"></i> Вход</a>
+                    <a href="/register"><i class="fas fa-user-plus"></i> Регистрация</a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        <div class="container">
+            <p>© 2024 Student Gallery. Все права защищены.</p>
+            <div class="footer-links">
+                <a href="/api/docs"><i class="fas fa-code"></i> API</a>
+                <a href="/api/health"><i class="fas fa-heartbeat"></i> Health</a>
+                <a href="mailto:contact@example.com"><i class="fas fa-envelope"></i> Контакты</a>
+            </div>
+        </div>
+    </footer>
+
+    <script src="/static/js/main.js"></script>
+    <script src="/static/js/auth.js"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

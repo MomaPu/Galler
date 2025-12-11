@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}Мои работы - Student Gallery{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1><i class="fas fa-images"></i> Мои работы</h1>
+    <p class="subtitle">Всего работ: {{ artworks_count }}</p>
+    <a href="/upload" class="btn btn-primary">
+        <i class="fas fa-plus"></i> Добавить новую работу
+    </a>
+</div>
+
+{% if artworks %}
+<div class="artworks-actions">
+    <div class="filters">
+        <button class="filter-btn active" data-filter="all">Все</button>
+        <button class="filter-btn" data-filter="pending">На рассмотрении</button>
+        <button class="filter-btn" data-filter="approved">Одобренные</button>
+        <button class="filter-btn" data-filter="rejected">Отклоненные</button>
+    </div>
+</div>
+
+<div class="artworks-grid">
+    {% for artwork in artworks %}
+    <div class="artwork-card" data-status="{{ artwork.status }}">
+        <div class="artwork-image-container">
+            <img src="{{ artwork.image_url }}" alt="{{ artwork.title }}" class="artwork-image">
+            <div class="artwork-overlay">
+                <a href="{{ artwork.image_url }}" target="_blank" class="btn btn-sm btn-primary">
+                    <i class="fas fa-expand"></i>
+                </a>
+                <button class="btn btn-sm btn-danger delete-artwork" data-id="{{ artwork.id }}">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+        </div>
+        <div class="artwork-content">
+            <div class="artwork-header">
+                <h3>{{ artwork.title }}</h3>
+                <span class="status-badge status-{{ artwork.status }}">
+                    {% if artwork.status == 'pending' %}На рассмотрении
+                    {% elif artwork.status == 'approved' %}Одобрено
+                    {% elif artwork.status == 'rejected' %}Отклонено
+                    {% endif %}
+                </span>
+            </div>
+            
+            <p class="artwork-description">
+                {{ artwork.description if artwork.description else "Без описания" }}
+            </p>
+            
+            <div class="artwork-meta">
+                <div class="meta-item">
+                    <i class="fas fa-calendar"></i>
+                    <span>{{ artwork.created_at[:10] }}</span>
+                </div>
+                <div class="meta-item">
+                    <i class="fas fa-file"></i>
+                    <span>{{ (artwork.file_size / 1024 / 1024)|round(2) }} MB</span>
+                </div>
+            </div>
+            
+            <div class="artwork-stats">
+                <div class="stat-btn">
+                    <i class="fas fa-heart"></i>
+                    <span class="count">{{ artwork.likes }}</span>
+                </div>
+                <div class="stat-btn">
+                    <i class="fas fa-eye"></i>
+                    <span class="count">{{ artwork.views }}</span>
+                </div>
+                <button class="stat-btn edit-artwork" data-id="{{ artwork.id }}">
+                    <i class="fas fa-edit"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <i class="fas fa-images fa-3x"></i>
+    <h3>У вас пока нет работ</h3>
+    <p>Загрузите свою первую работу и поделитесь творчеством с сообществом!</p>
+    <a href="/upload" class="btn btn-primary">Загрузить первую работу</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Фильтрация работ
+document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const filter = this.dataset.filter;
+        
+        // Обновляем активную кнопку
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        
+        // Фильтруем работы
+        document.querySelectorAll('.artwork-card').forEach(card => {
+            if (filter === 'all' || card.dataset.status === filter) {
+                card.style.display = 'block';
+            } else {
+                card.style.display = 'none';
+            }
+        });
+    });
+});
+
+// Удаление работы
+document.querySelectorAll('.delete-artwork').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const artworkId = this.dataset.id;
+        
+        if (confirm('Вы уверены, что хотите удалить эту работу?')) {
+            // Здесь будет код для удаления работы через API
+            showNotification('Функция удаления в разработке', 'info');
+        }
+    });
+});
+
+// Редактирование работы
+document.querySelectorAll('.edit-artwork').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const artworkId = this.dataset.id;
+        showNotification('Функция редактирования в разработке', 'info');
+    });
+});
+</script>
+{% endblock %}
