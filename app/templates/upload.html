@@ -23,7 +23,7 @@
                 <p class="upload-hint">Максимальный размер: 10 MB</p>
             </div>
 
-            <div class="file-preview" id="filePreview">
+            <div class="file-preview" id="filePreview" style="display: none;">
                 <img id="previewImage" src="" alt="Preview" class="preview-image">
                 <div class="file-info mt-3">
                     <p id="fileName" class="file-name"></p>
@@ -55,14 +55,16 @@
             <div class="author-info">
                 <h3><i class="fas fa-user"></i> Информация об авторе</h3>
                 <div class="author-details">
-                    <p><strong>Автор:</strong> {{ current_user.full_name }}</p>
-                    <p><strong>Email:</strong> {{ current_user.email }}</p>
-                    <p><strong>Роль:</strong> <span class="user-role student">Студент</span></p>
+                    {% if current_user %}
+                        <p><strong>Автор:</strong> {{ current_user.full_name }}</p>
+                        <p><strong>Email:</strong> {{ current_user.email }}</p>
+                        <p><strong>Роль:</strong> <span class="user-role student">Студент</span></p>
+                    {% endif %}
                 </div>
             </div>
 
             <!-- Прогресс загрузки -->
-            <div class="upload-progress" id="uploadProgress">
+            <div class="upload-progress" id="uploadProgress" style="display: none;">
                 <div class="progress-header">
                     <h4><i class="fas fa-spinner fa-spin"></i> Загрузка...</h4>
                     <span id="progressPercent">0%</span>
@@ -83,36 +85,6 @@
                 </button>
             </div>
         </form>
-    </div>
-
-    <div class="upload-info">
-        <h3><i class="fas fa-info-circle"></i> Что нужно знать перед загрузкой:</h3>
-        <div class="info-grid">
-            <div class="info-card">
-                <i class="fas fa-check-circle"></i>
-                <h4>Требования к файлам</h4>
-                <ul>
-                    <li>Форматы: JPG, PNG, GIF, WebP</li>
-                    <li>Максимальный размер: 10 MB</li>
-                    <li>Рекомендуемое разрешение: от 800x600px</li>
-                </ul>
-            </div>
-            <div class="info-card">
-                <i class="fas fa-shield-alt"></i>
-                <h4>Авторские права</h4>
-                <p>Загружайте только оригинальные работы. Не нарушайте авторские права других людей.</p>
-            </div>
-            <div class="info-card">
-                <i class="fas fa-clock"></i>
-                <h4>Модерация</h4>
-                <p>Все работы проходят модерацию перед публикацией. Это может занять до 24 часов.</p>
-            </div>
-            <div class="info-card">
-                <i class="fas fa-comments"></i>
-                <h4>Обратная связь</h4>
-                <p>После публикации вы получите обратную связь от преподавателей и других студентов.</p>
-            </div>
-        </div>
     </div>
 </div>
 {% endblock %}

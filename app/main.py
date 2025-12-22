@@ -1,68 +1,220 @@
-from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, Depends
+from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fastapi.middleware.cors import CORSMiddleware
 import os
-import json
+import sqlite3
 import hashlib
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
+import secrets
 from pathlib import Path
-from typing import Optional
 
-from starlette.responses import FileResponse
-
-# Импортируем нашу систему аутентификации
-from app.auth import init_auth, create_session, delete_session, get_current_user, login_required, role_required
+from app.config import settings
 
 app = FastAPI(
     title="Student Gallery",
     description="Платформа для публикации студенческих работ",
-    version="1.0.0",
+    version="2.0.0",
     docs_url="/api/docs",
     redoc_url="/api/redoc"
+)
+
+# Настройка CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Создаем необходимые директории
 os.makedirs("app/static", exist_ok=True)
 os.makedirs("app/templates", exist_ok=True)
 os.makedirs("uploads/artworks", exist_ok=True)
-os.makedirs("data", exist_ok=True)
 
 # Монтирование статических файлов
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
-app.mount("/react-static", StaticFiles(directory="client-profile"), name="react-static")
 
 # Инициализация шаблонов
 templates = Jinja2Templates(directory="app/templates")
 
-# Пути к файлам базы данных
-USERS_FILE = "data/users.json"
-ARTWORKS_FILE = "data/artworks.json"
+
+# Функции для работы с SQLite
+def get_db_connection():
+    """Получить соединение с базой данных"""
+    conn = sqlite3.connect('student_gallery.db')
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_database():
+    """Инициализация базы данных"""
+    print("🔧 Инициализация базы данных SQLite...")
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # Создаем таблицу пользователей
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            full_name TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'student',
+            is_active BOOLEAN DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_login_at TIMESTAMP,
+            profile_image TEXT,
+            bio TEXT
+        )
+    ''')
+
+    # Создаем таблицу работ
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS artworks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT,
+            image_url TEXT NOT NULL,
+            student_id INTEGER NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            likes INTEGER DEFAULT 0,
+            views INTEGER DEFAULT 0,
+            file_size INTEGER,
+            content_type TEXT,
+            approved_by INTEGER,
+            approved_at TIMESTAMP,
+            rejection_reason TEXT,
+            FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE,
+            FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL
+        )
+    ''')
+
+    # Создаем таблицу сессий
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            user_role TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            expires_at TIMESTAMP NOT NULL,
+            last_activity TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )
+    ''')
+
+    # Проверяем наличие необходимых колонок (для обновления существующей БД)
+    cursor.execute("PRAGMA table_info(artworks)")
+    columns = [col[1] for col in cursor.fetchall()]
+
+    # Добавляем отсутствующие колонки
+    if 'approved_by' not in columns:
+        cursor.execute("ALTER TABLE artworks ADD COLUMN approved_by INTEGER")
+        print("✅ Добавлена колонка approved_by")
+
+    if 'approved_at' not in columns:
+        cursor.execute("ALTER TABLE artworks ADD COLUMN approved_at TIMESTAMP")
+        print("✅ Добавлена колонка approved_at")
+
+    if 'rejection_reason' not in columns:
+        cursor.execute("ALTER TABLE artworks ADD COLUMN rejection_reason TEXT")
+        print("✅ Добавлена колонка rejection_reason")
+
+    if 'updated_at' not in columns:
+        cursor.execute("ALTER TABLE artworks ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+        print("✅ Добавлена колонка updated_at")
+
+    # Проверяем наличие демо пользователей
+    cursor.execute(
+        "SELECT COUNT(*) FROM users WHERE email IN ('student@example.com', 'teacher@example.com', 'admin@example.com', 'moderator@example.com')")
+    count = cursor.fetchone()[0]
+
+    if count < 4:
+        print("👤 Создание демо пользователей...")
+        # Создаем демо пользователей
+        demo_data = [
+            ('student@example.com', 'Иван Студентов', hashlib.sha256('password123'.encode()).hexdigest(), 'student'),
+            ('teacher@example.com', 'Анна Преподаватель', hashlib.sha256('password123'.encode()).hexdigest(),
+             'teacher'),
+            ('admin@example.com', 'Администратор Системы', hashlib.sha256('admin123'.encode()).hexdigest(), 'admin'),
+            ('moderator@example.com', 'Модератор Тестов', hashlib.sha256('moderator123'.encode()).hexdigest(),
+             'teacher')
+        ]
+
+        for email, full_name, password_hash, role in demo_data:
+            cursor.execute('''
+                INSERT OR IGNORE INTO users (email, full_name, password_hash, role, is_active)
+                VALUES (?, ?, ?, ?, 1)
+            ''', (email, full_name, password_hash, role))
+
+    conn.commit()
+    conn.close()
+    print("✅ База данных инициализирована")
 
 
 # Middleware для проверки аутентификации
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
-    # Пропускаем статические файлы и API эндпоинты
-    if request.url.path.startswith("/static") or request.url.path.startswith("/api"):
+    # Пропускаем статические файлы
+    if request.url.path.startswith(("/static", "/uploads")):
         return await call_next(request)
 
     # Получаем session_id из cookies
     session_id = request.cookies.get("session_id")
 
-    # Импортируем здесь, чтобы избежать циклического импорта
-    from app.auth import get_session
+    session = None
+    if session_id:
+        try:
+            conn = get_db_connection()
+            cursor = conn.cursor()
 
-    session = get_session(session_id) if session_id else None
+            cursor.execute('''
+                SELECT s.*, u.email, u.full_name, u.role 
+                FROM sessions s
+                JOIN users u ON s.user_id = u.id
+                WHERE s.id = ? AND s.expires_at > datetime('now') AND u.is_active = 1
+            ''', (session_id,))
+
+            session_data = cursor.fetchone()
+
+            if session_data:
+                # Обновляем время последней активности
+                cursor.execute(
+                    "UPDATE sessions SET last_activity = datetime('now') WHERE id = ?",
+                    (session_id,)
+                )
+                conn.commit()
+
+                session = {
+                    "user_id": session_data["user_id"],
+                    "user_role": session_data["role"],  # Берем роль из users таблицы
+                    "email": session_data["email"],
+                    "full_name": session_data["full_name"]
+                }
+
+            conn.close()
+        except Exception as e:
+            print(f"Session error: {e}")
 
     # Добавляем информацию о пользователе в request.state
-    request.state.user = session
-    request.state.user_id = session["user_id"] if session else None
-    request.state.user_role = session["user_role"] if session else None
+    if session:
+        request.state.user = session
+        request.state.user_id = session["user_id"]
+        request.state.user_role = session["user_role"]
+    else:
+        request.state.user = None
+        request.state.user_id = None
+        request.state.user_role = None
 
     # Проверяем защищенные маршруты
-    protected_routes = ["/upload", "/profile", "/my-works"]
+    protected_routes = ["/upload", "/moderation", "/api/moderate"]
 
     if request.url.path in protected_routes and not session:
         return RedirectResponse("/login", status_code=302)
@@ -71,84 +223,15 @@ async def auth_middleware(request: Request, call_next):
     return response
 
 
-def init_database():
-    """Инициализация базы данных"""
-    # Создаем файлы если они не существуют
-    if not os.path.exists(USERS_FILE):
-        with open(USERS_FILE, 'w', encoding='utf-8') as f:
-            json.dump([
-                {
-                    "id": 1,
-                    "email": "student@example.com",
-                    "full_name": "Иван Студентов",
-                    "role": "student",
-                    "password_hash": hashlib.sha256("password123".encode()).hexdigest(),
-                    "is_active": True,
-                    "created_at": datetime.now().isoformat()
-                },
-                {
-                    "id": 2,
-                    "email": "teacher@example.com",
-                    "full_name": "Анна Преподаватель",
-                    "role": "teacher",
-                    "password_hash": hashlib.sha256("password123".encode()).hexdigest(),
-                    "is_active": True,
-                    "created_at": datetime.now().isoformat()
-                },
-                {
-                    "id": 3,
-                    "email": "admin@example.com",
-                    "full_name": "Администратор Системы",
-                    "role": "admin",
-                    "password_hash": hashlib.sha256("admin123".encode()).hexdigest(),
-                    "is_active": True,
-                    "created_at": datetime.now().isoformat()
-                }
-            ], f, indent=2, ensure_ascii=False)
-
-    if not os.path.exists(ARTWORKS_FILE):
-        with open(ARTWORKS_FILE, 'w', encoding='utf-8') as f:
-            json.dump([], f, indent=2, ensure_ascii=False)
-
-
-def get_users():
-    """Получить всех пользователей"""
-    try:
-        with open(USERS_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except:
-        return []
-
-
-def save_users(users):
-    """Сохранить пользователей"""
-    with open(USERS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(users, f, indent=2, ensure_ascii=False)
-
-
-def get_artworks():
-    """Получить все работы"""
-    try:
-        with open(ARTWORKS_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except:
-        return []
-
-
-def save_artworks(artworks):
-    """Сохранить работы"""
-    with open(ARTWORKS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(artworks, f, indent=2, ensure_ascii=False)
-
-
 # API маршруты
 @app.get("/api")
 async def api_root():
     return {
         "message": "🎨 Student Gallery API",
+        "version": "2.0.0",
+        "database": "SQLite",
         "endpoints": {
             "docs": "/api/docs",
-            "redoc": "/api/redoc",
             "health": "/api/health",
             "artworks": "/api/artworks",
             "users": "/api/users"
@@ -158,40 +241,72 @@ async def api_root():
 
 @app.get("/api/health")
 async def health():
-    return {"status": "healthy", "service": "student-gallery"}
+    """Проверка здоровья приложения"""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        # Проверяем подключение к базе данных
+        cursor.execute("SELECT 1")
+
+        # Получаем статистику
+        cursor.execute("SELECT COUNT(*) FROM users WHERE is_active = 1")
+        users_count = cursor.fetchone()[0]
+
+        cursor.execute("SELECT COUNT(*) FROM artworks")
+        artworks_count = cursor.fetchone()[0]
+
+        conn.close()
+
+        return {
+            "status": "healthy",
+            "service": "student-gallery",
+            "database": "connected",
+            "timestamp": datetime.now().isoformat(),
+            "stats": {
+                "users": users_count,
+                "artworks": artworks_count
+            }
+        }
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "service": "student-gallery",
+            "database": "disconnected",
+            "error": str(e),
+            "timestamp": datetime.now().isoformat()
+        }
 
 
 @app.get("/api/artworks")
 async def get_all_artworks():
-    artworks = get_artworks()
-    users = get_users()
+    """Получить все работы"""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Добавляем имена пользователей
-    user_dict = {u["id"]: u["full_name"] for u in users}
-    for artwork in artworks:
-        artwork["student_name"] = user_dict.get(artwork["student_id"], "Неизвестно")
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name 
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.status = 'approved'
+            ORDER BY a.created_at DESC
+        ''')
 
-    return {
-        "count": len(artworks),
-        "artworks": artworks
-    }
+        artworks = cursor.fetchall()
+        conn.close()
 
+        artworks_list = []
+        for artwork in artworks:
+            artwork_dict = dict(artwork)
+            artworks_list.append(artwork_dict)
 
-@app.get("/api/users")
-async def get_all_users():
-    users = get_users()
-    # Убираем пароли
-    safe_users = []
-    for user in users:
-        if user.get("is_active", True):
-            safe_user = user.copy()
-            safe_user.pop("password_hash", None)
-            safe_users.append(safe_user)
-
-    return {
-        "count": len(safe_users),
-        "users": safe_users
-    }
+        return {
+            "count": len(artworks_list),
+            "artworks": artworks_list
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
 # Аутентификация API
@@ -201,55 +316,63 @@ async def register_user(
         full_name: str = Form(...),
         password: str = Form(...)
 ):
-    """Регистрация пользователя - только студенты"""
-    print(f"Получен запрос на регистрацию студента: {email}, {full_name}")
+    """Регистрация пользователя"""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    users = get_users()
+        # Проверяем, существует ли пользователь
+        cursor.execute("SELECT id FROM users WHERE email = ?", (email,))
+        existing_user = cursor.fetchone()
 
-    # Проверяем, существует ли пользователь
-    for user in users:
-        if user["email"] == email:
-            print(f"Пользователь {email} уже существует")
+        if existing_user:
+            conn.close()
             raise HTTPException(status_code=400, detail="Пользователь с таким email уже существует")
 
-    # Все новые пользователи - студенты
-    role = "student"
+        # Все новые пользователи - студенты
+        role = "student"
+        password_hash = hashlib.sha256(password.encode()).hexdigest()
 
-    # Создаем нового пользователя
-    new_id = max([u.get("id", 0) for u in users] + [0]) + 1
-    password_hash = hashlib.sha256(password.encode()).hexdigest()
+        # Создаем нового пользователя
+        cursor.execute('''
+            INSERT INTO users (email, full_name, password_hash, role, is_active)
+            VALUES (?, ?, ?, ?, 1)
+        ''', (email, full_name, password_hash, role))
 
-    print(f"Создание студента с ID: {new_id}")
+        user_id = cursor.lastrowid
 
-    new_user = {
-        "id": new_id,
-        "email": email,
-        "full_name": full_name,
-        "role": role,
-        "password_hash": password_hash,
-        "is_active": True,
-        "created_at": datetime.now().isoformat()
-    }
+        # Получаем данные пользователя
+        cursor.execute('''
+            SELECT id, email, full_name, role, created_at
+            FROM users WHERE id = ?
+        ''', (user_id,))
 
-    users.append(new_user)
-    save_users(users)
+        user = cursor.fetchone()
 
-    print(f"Студент {email} успешно создан")
+        # Создаем сессию
+        session_id = secrets.token_urlsafe(32)
+        expires_at = datetime.now() + timedelta(days=7)
 
-    # Создаем сессию
-    session_id = create_session(new_id, role)
+        cursor.execute('''
+            INSERT INTO sessions (id, user_id, user_role, expires_at)
+            VALUES (?, ?, ?, ?)
+        ''', (session_id, user_id, role, expires_at))
 
-    # Убираем пароль из ответа
-    safe_user = new_user.copy()
-    safe_user.pop("password_hash", None)
+        conn.commit()
+        conn.close()
 
-    response_data = {
-        "message": "Регистрация студента успешна",
-        "user": safe_user,
-        "session_id": session_id
-    }
+        user_dict = dict(user)
 
-    return response_data
+        return {
+            "message": "Регистрация успешна",
+            "user": user_dict,
+            "session_id": session_id
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка регистрации: {str(e)}")
 
 
 @app.post("/api/auth/login")
@@ -258,174 +381,261 @@ async def login_user(
         password: str = Form(...)
 ):
     """Вход пользователя"""
-    users = get_users()
+    try:
+        password_hash = hashlib.sha256(password.encode()).hexdigest()
 
-    password_hash = hashlib.sha256(password.encode()).hexdigest()
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    for user in users:
-        if user["email"] == email and user.get("is_active", True):
-            if password_hash == user["password_hash"]:
-                # Создаем сессию
-                session_id = create_session(user["id"], user["role"])
+        # Ищем пользователя
+        cursor.execute('''
+            SELECT id, email, full_name, role, created_at
+            FROM users 
+            WHERE email = ? AND password_hash = ? AND is_active = 1
+        ''', (email, password_hash))
 
-                # Убираем пароль из ответа
-                safe_user = user.copy()
-                safe_user.pop("password_hash", None)
+        user = cursor.fetchone()
 
-                return {
-                    "message": "Вход выполнен",
-                    "user": safe_user,
-                    "session_id": session_id
-                }
+        if not user:
+            conn.close()
+            raise HTTPException(status_code=401, detail="Неверный email или пароль")
 
-    raise HTTPException(status_code=401, detail="Неверный email или пароль")
+        # Обновляем время последнего входа
+        cursor.execute(
+            "UPDATE users SET last_login_at = datetime('now') WHERE id = ?",
+            (user["id"],)
+        )
+
+        # Создаем сессию
+        session_id = secrets.token_urlsafe(32)
+        expires_at = datetime.now() + timedelta(days=7)
+
+        cursor.execute('''
+            INSERT INTO sessions (id, user_id, user_role, expires_at)
+            VALUES (?, ?, ?, ?)
+        ''', (session_id, user["id"], user["role"], expires_at))
+
+        conn.commit()
+        conn.close()
+
+        user_dict = dict(user)
+
+        return {
+            "message": "Вход выполнен",
+            "user": user_dict,
+            "session_id": session_id
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка входа: {str(e)}")
 
 
-@app.post("/api/auth/logout")
-async def logout_user(request: Request):
-    """Выход пользователя"""
-    session_id = request.cookies.get("session_id")
-    if session_id:
-        delete_session(session_id)
-
-    return {"message": "Выход выполнен"}
-
-
-# Загрузка файлов (только для авторизованных пользователей)
-@app.post("/api/upload")
-async def upload_artwork(
-        request: Request,
-        title: str = Form(...),
-        description: str = Form(""),
-        file: UploadFile = File(...)
-):
-    """Загрузить новую работу (только авторизованные пользователи)"""
-
-    # Проверяем авторизацию
+# API для профиля
+@app.get("/api/user/profile")
+async def get_current_user_profile(request: Request):
+    """Получить профиль текущего пользователя"""
     if not hasattr(request.state, 'user') or not request.state.user:
         raise HTTPException(status_code=401, detail="Требуется авторизация")
 
     user_id = request.state.user_id
-    user_role = request.state.user_role
 
-    # Проверяем, что пользователь - студент
-    if user_role != "student":
-        raise HTTPException(status_code=403, detail="Только студенты могут загружать работы")
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Проверяем пользователя в базе
-    users = get_users()
-    user_exists = any(u["id"] == user_id and u.get("is_active", True) for u in users)
-    if not user_exists:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
+        cursor.execute('''
+            SELECT id, email, full_name, role, created_at, 
+                   profile_image, bio, last_login_at
+            FROM users
+            WHERE id = ? AND is_active = 1
+        ''', (user_id,))
 
-    # Проверяем расширение файла
-    allowed_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
-    filename = file.filename.lower()
-    if not any(filename.endswith(ext) for ext in allowed_extensions):
-        raise HTTPException(status_code=400, detail="Неподдерживаемый формат файла")
+        user = cursor.fetchone()
+        conn.close()
 
-    # Проверяем размер файла (10MB)
-    if file.size > 10 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Файл слишком большой (макс. 10MB)")
+        if not user:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
 
-    # Сохраняем файл
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    ext = os.path.splitext(filename)[1]
-    new_filename = f"artwork_{user_id}_{timestamp}{ext}"
-    file_path = f"uploads/artworks/{new_filename}"
+        user_dict = dict(user)
 
-    os.makedirs("uploads/artworks", exist_ok=True)
-    with open(file_path, "wb") as buffer:
-        content = await file.read()
-        buffer.write(content)
+        return {"user": user_dict}
 
-    # Создаем запись в базе данных
-    artworks = get_artworks()
-    new_id = max([a.get("id", 0) for a in artworks] + [0]) + 1
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка базы данных: {str(e)}")
 
-    new_artwork = {
-        "id": new_id,
-        "title": title,
-        "description": description,
-        "image_url": f"/{file_path.replace(os.sep, '/')}",
-        "student_id": user_id,
-        "status": "pending",
-        "created_at": datetime.now().isoformat(),
-        "likes": 0,
-        "views": 0,
-        "file_size": file.size,
-        "content_type": file.content_type
-    }
 
-    artworks.append(new_artwork)
-    save_artworks(artworks)
+@app.get("/api/user/artworks")
+async def get_current_user_artworks(request: Request):
+    """Получить работы текущего пользователя"""
+    if not hasattr(request.state, 'user') or not request.state.user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
 
-    return {
-        "message": "Работа успешно загружена",
-        "artwork": new_artwork
-    }
+    user_id = request.state.user_id
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('''
+            SELECT * FROM artworks
+            WHERE student_id = ?
+            ORDER BY created_at DESC
+        ''', (user_id,))
+
+        artworks = cursor.fetchall()
+        conn.close()
+
+        artworks_list = []
+        for artwork in artworks:
+            artwork_dict = dict(artwork)
+            artworks_list.append(artwork_dict)
+
+        return {"artworks": artworks_list}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка базы данных: {str(e)}")
 
 
 # HTML страницы
 @app.get("/", response_class=HTMLResponse)
 async def home_page(request: Request):
     """Главная страница"""
-    artworks = get_artworks()
-    users = get_users()
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Проверяем авторизацию
-    is_authenticated = hasattr(request.state, 'user') and request.state.user
-    current_user = request.state.user if is_authenticated else None
+        cursor.execute("SELECT COUNT(*) FROM artworks")
+        artworks_count = cursor.fetchone()[0] or 0
 
-    return templates.TemplateResponse("index.html", {
-        "request": request,
-        "artworks_count": len(artworks),
-        "users_count": len([u for u in users if u.get("is_active", True)]),
-        "recent_artworks": artworks[-3:] if len(artworks) >= 3 else artworks,
-        "is_authenticated": is_authenticated,
-        "current_user": current_user
-    })
+        cursor.execute("SELECT COUNT(*) FROM users WHERE is_active = 1")
+        users_count = cursor.fetchone()[0] or 0
+
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name 
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.status = 'approved'
+            ORDER BY a.created_at DESC
+            LIMIT 3
+        ''')
+
+        recent_artworks = cursor.fetchall()
+        conn.close()
+
+        recent_list = []
+        for artwork in recent_artworks:
+            artwork_dict = dict(artwork)
+            recent_list.append(artwork_dict)
+
+        # Проверяем авторизацию
+        is_authenticated = hasattr(request.state, 'user') and request.state.user
+        # Получаем полные данные пользователя
+        current_user_data = None
+        if hasattr(request.state, 'user') and request.state.user:
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute('''
+                    SELECT id, email, full_name, role, profile_image
+                    FROM users WHERE id = ?
+                ''', (request.state.user_id,))
+            user = cursor.fetchone()
+            conn.close()
+            if user:
+                current_user_data = dict(user)
+
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "artworks_count": artworks_count,
+            "users_count": users_count,
+            "recent_artworks": recent_list,
+            "is_authenticated": is_authenticated,
+            "current_user": current_user_data  # Передаем полные данные
+        })
+    except Exception as e:
+        print(f"Home page error: {e}")
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "artworks_count": 0,
+            "users_count": 0,
+            "recent_artworks": [],
+            "is_authenticated": False,
+            "current_user": None
+        })
+    except Exception as e:
+        print(f"Home page error: {e}")
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "artworks_count": 0,
+            "users_count": 0,
+            "recent_artworks": [],
+            "is_authenticated": False,
+            "current_user": None
+        })
 
 
 @app.get("/gallery", response_class=HTMLResponse)
 async def gallery_page(request: Request):
     """Страница галереи"""
-    artworks = get_artworks()
-    users = get_users()
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Проверяем авторизацию
-    is_authenticated = hasattr(request.state, 'user') and request.state.user
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name 
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.status = 'approved'
+            ORDER BY a.created_at DESC
+        ''')
 
-    # Добавляем имена пользователей
-    user_dict = {u["id"]: u["full_name"] for u in users}
-    for artwork in artworks:
-        artwork["student_name"] = user_dict.get(artwork["student_id"], "Неизвестно")
+        artworks = cursor.fetchall()
+        conn.close()
 
-    return templates.TemplateResponse("gallery.html", {
-        "request": request,
-        "artworks": artworks,
-        "artworks_count": len(artworks),
-        "is_authenticated": is_authenticated
-    })
+        artworks_list = []
+        for artwork in artworks:
+            artwork_dict = dict(artwork)
+            artworks_list.append(artwork_dict)
 
+        # Получаем информацию о текущем пользователе
+        is_authenticated = hasattr(request.state, 'user') and request.state.user
+        current_user = None
 
-@app.get("/upload", response_class=HTMLResponse)
-async def upload_page(request: Request):
-    """Страница загрузки (только для авторизованных)"""
-    # Проверяем авторизацию через middleware
+        if is_authenticated:
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute('''
+                SELECT id, email, full_name, role, profile_image
+                FROM users WHERE id = ?
+            ''', (request.state.user_id,))
+            user = cursor.fetchone()
+            conn.close()
+            if user:
+                current_user = dict(user)
 
-    users = get_users()
-
-    return templates.TemplateResponse("upload.html", {
-        "request": request,
-        "current_user": request.state.user if hasattr(request.state, 'user') else None
-    })
+        return templates.TemplateResponse("gallery.html", {
+            "request": request,
+            "artworks": artworks_list,
+            "artworks_count": len(artworks_list),
+            "is_authenticated": is_authenticated,
+            "current_user": current_user
+        })
+    except Exception as e:
+        return templates.TemplateResponse("gallery.html", {
+            "request": request,
+            "artworks": [],
+            "artworks_count": 0,
+            "is_authenticated": False,
+            "current_user": None
+        })
 
 
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     """Страница входа"""
-    # Если уже авторизован - перенаправляем на главную
     if hasattr(request.state, 'user') and request.state.user:
         return RedirectResponse("/", status_code=302)
 
@@ -435,221 +645,542 @@ async def login_page(request: Request):
 @app.get("/register", response_class=HTMLResponse)
 async def register_page(request: Request):
     """Страница регистрации"""
-    # Если уже авторизован - перенаправляем на главную
     if hasattr(request.state, 'user') and request.state.user:
         return RedirectResponse("/", status_code=302)
 
     return templates.TemplateResponse("register.html", {"request": request})
 
 
+@app.post("/api/upload")
+async def upload_file(
+        request: Request,
+        file: UploadFile = File(...),
+        title: str = Form(...),
+        description: str = Form("")
+):
+    """Загрузка файла на сервер"""
+    print(f"DEBUG: Upload started for user {request.state.user_id if hasattr(request.state, 'user_id') else 'unknown'}")
+
+    # Проверка авторизации
+    if not hasattr(request.state, 'user') or not request.state.user:
+        return JSONResponse({"detail": "Требуется авторизация"}, status_code=401)
+
+    try:
+        user_id = request.state.user_id
+
+        # Проверка типа файла
+        allowed_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
+        if file.content_type not in allowed_types:
+            return JSONResponse({"detail": "Неподдерживаемый формат файла"}, status_code=400)
+
+        # Проверка размера (10MB)
+        file.file.seek(0, 2)
+        file_size = file.file.tell()
+        file.file.seek(0)
+
+        if file_size > 10 * 1024 * 1024:
+            return JSONResponse({"detail": "Файл слишком большой (максимум 10MB)"}, status_code=400)
+
+        # Генерируем имя файла
+        import uuid
+        file_extension = os.path.splitext(file.filename)[1]
+        filename = f"{uuid.uuid4()}{file_extension}"
+
+        # Сохраняем файл
+        upload_dir = Path("uploads/artworks")
+        upload_dir.mkdir(exist_ok=True)
+        file_path = upload_dir / filename
+
+        with open(file_path, "wb") as buffer:
+            content = await file.read()
+            buffer.write(content)
+
+        # Сохраняем в базу данных
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('''
+                    INSERT INTO artworks (title, description, image_url, student_id, 
+                                         status, file_size, content_type, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'pending', ?, ?, datetime('now'), datetime('now'))
+                ''', (
+            title,
+            description,
+            f"/uploads/artworks/{filename}",
+            user_id,
+            file_size,
+            file.content_type
+        ))
+
+        conn.commit()
+        conn.close()
+
+        return {
+            "message": "Работа успешно загружена и отправлена на модерацию",
+            "title": title,
+            "filename": filename,
+            "size": file_size
+        }
+
+    except Exception as e:
+        print(f"Upload error: {e}")
+    return JSONResponse({"detail": f"Ошибка загрузки: {str(e)}"}, status_code=500)
+
+
+@app.post("/api/upload")
+async def upload_artwork(
+        request: Request,
+        title: str = Form(...),
+        description: str = Form(""),
+        file: UploadFile = File(...)
+):
+    """Загрузка новой работы"""
+    # Проверяем авторизацию
+    if not hasattr(request.state, 'user') or not request.state.user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+
+    try:
+        user_id = request.state.user_id
+
+        # Проверяем тип файла
+        allowed_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
+        if file.content_type not in allowed_types:
+            raise HTTPException(status_code=400, detail="Неподдерживаемый формат файла")
+
+        # Проверяем размер файла (максимум 10MB)
+        file.file.seek(0, 2)  # Перемещаемся в конец файла
+        file_size = file.file.tell()
+        file.file.seek(0)  # Возвращаемся в начало
+
+        if file_size > 10 * 1024 * 1024:  # 10 MB
+            raise HTTPException(status_code=400, detail="Файл слишком большой. Максимум 10MB")
+
+        # Генерируем имя файла
+        file_extension = os.path.splitext(file.filename)[1]
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_filename = f"{user_id}_{timestamp}{file_extension}"
+
+        # Сохраняем файл
+        upload_folder = Path("uploads/artworks")
+        upload_folder.mkdir(parents=True, exist_ok=True)
+        file_path = upload_folder / safe_filename
+
+        with open(file_path, "wb") as buffer:
+            content = await file.read()
+            buffer.write(content)
+
+        # Сохраняем информацию в базу данных
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('''
+            INSERT INTO artworks (title, description, image_url, student_id, status, file_size, content_type)
+            VALUES (?, ?, ?, ?, 'pending', ?, ?)
+        ''', (
+            title,
+            description,
+            f"/uploads/artworks/{safe_filename}",
+            user_id,
+            file_size,
+            file.content_type
+        ))
+
+        artwork_id = cursor.lastrowid
+
+        # Получаем данные о созданной работе
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name 
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.id = ?
+        ''', (artwork_id,))
+
+        artwork = cursor.fetchone()
+        conn.commit()
+        conn.close()
+
+        return {
+            "message": "Работа успешно загружена и отправлена на модерацию",
+            "artwork": dict(artwork)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Upload error: {e}")
+        raise HTTPException(status_code=500, detail=f"Ошибка загрузки: {str(e)}")
+
+
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile_page(request: Request):
+    """Страница профиля"""
+    if not hasattr(request.state, 'user') or not request.state.user:
+        return RedirectResponse("/login", status_code=302)
+
+    # Получаем данные пользователя
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('''
+            SELECT id, email, full_name, role, created_at, 
+                   profile_image, bio, last_login_at
+            FROM users
+            WHERE id = ? AND is_active = 1
+        ''', (request.state.user_id,))
+
+        user = cursor.fetchone()
+
+        cursor.execute('''
+            SELECT * FROM artworks
+            WHERE student_id = ?
+            ORDER BY created_at DESC
+        ''', (request.state.user_id,))
+
+        artworks = cursor.fetchall()
+        conn.close()
+
+        user_dict = dict(user) if user else None
+        artworks_list = [dict(artwork) for artwork in artworks]
+
+        return templates.TemplateResponse("profile.html", {
+            "request": request,
+            "current_user": user_dict,
+            "artworks": artworks_list,
+            "artworks_count": len(artworks_list)
+        })
+    except Exception as e:
+        print(f"Profile error: {e}")
+        return RedirectResponse("/", status_code=302)
+
+
 @app.get("/logout")
-async def logout_page(request: Request):
+async def logout(request: Request):
     """Выход из системы"""
     session_id = request.cookies.get("session_id")
     if session_id:
-        delete_session(session_id)
+        try:
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            print(f"Logout error: {e}")
 
     response = RedirectResponse("/", status_code=302)
     response.delete_cookie("session_id")
     return response
 
 
-@app.get("/profile", response_class=HTMLResponse)
-async def profile_page(request: Request):
-    """Страница профиля (только для авторизованных)"""
+@app.on_event("startup")
+async def startup_event():
+    """Инициализация при запуске"""
+    print("🚀 Запуск Student Gallery...")
+    print(f"🌐 Режим: {settings.ENVIRONMENT}")
+    print(f"📁 Загрузки: {settings.UPLOAD_FOLDER}")
+    print(f"🗄️  База данных: SQLite")
+    init_database()
+    print("✅ Приложение готово к работе!")
+
+
+@app.get("/upload", response_class=HTMLResponse)
+async def upload_page(request: Request):
+    """Страница загрузки"""
     if not hasattr(request.state, 'user') or not request.state.user:
         return RedirectResponse("/login", status_code=302)
 
-    user_id = request.state.user_id
-    users = get_users()
-    artworks = get_artworks()
+    # Получаем данные пользователя для передачи в шаблон
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Находим текущего пользователя
-    current_user = None
-    for user in users:
-        if user["id"] == user_id:
-            current_user = user.copy()
-            current_user.pop("password_hash", None)
-            break
+        cursor.execute('''
+            SELECT id, email, full_name, role, created_at, 
+                   profile_image, bio, last_login_at
+            FROM users
+            WHERE id = ? AND is_active = 1
+        ''', (request.state.user_id,))
 
-    if not current_user:
-        return RedirectResponse("/login", status_code=302)
+        user = cursor.fetchone()
+        conn.close()
 
-    # Находим работы пользователя
-    user_artworks = [a for a in artworks if a["student_id"] == user_id]
+        if not user:
+            return RedirectResponse("/login", status_code=302)
 
-    return templates.TemplateResponse("profile.html", {
-        "request": request,
-        "current_user": current_user,
-        "artworks": user_artworks,
-        "artworks_count": len(user_artworks)
-    })
+        user_dict = dict(user)
 
+        return templates.TemplateResponse("upload.html", {
+            "request": request,
+            "current_user": user_dict,
+            "is_authenticated": True
+        })
 
-@app.get("/my-works", response_class=HTMLResponse)
-async def my_works_page(request: Request):
-    """Мои работы (только для авторизованных)"""
-    if not hasattr(request.state, 'user') or not request.state.user:
-        return RedirectResponse("/login", status_code=302)
-
-    user_id = request.state.user_id
-    artworks = get_artworks()
-
-    # Находим работы пользователя
-    user_artworks = [a for a in artworks if a["student_id"] == user_id]
-
-    return templates.TemplateResponse("my_works.html", {
-        "request": request,
-        "artworks": user_artworks,
-        "artworks_count": len(user_artworks)
-    })
+    except Exception as e:
+        print(f"Upload page error: {e}")
+        return RedirectResponse("/", status_code=302)
 
 
-# Обработка 404
 @app.exception_handler(404)
 async def not_found(request: Request, exc):
     return templates.TemplateResponse("404.html", {"request": request}, status_code=404)
 
 
-# ... существующий код ...
+@app.get("/moderation", response_class=HTMLResponse)
+async def moderation_page(request: Request):
+    """Страница модерации (только для учителей и админов)"""
+    print(f"=== MODERATION PAGE ACCESS ===")
+    print(f"Path: {request.url.path}")
+    print(f"User in state: {request.state.user if hasattr(request.state, 'user') else 'No user'}")
+    print(f"User ID: {request.state.user_id if hasattr(request.state, 'user_id') else 'No ID'}")
+    print(f"User Role: {request.state.user_role if hasattr(request.state, 'user_role') else 'No role'}")
 
-# Новые API для React профиля
-@app.get("/api/user/profile")
-async def get_current_user_profile(request: Request):
-    """Получить профиль текущего пользователя для React"""
+    if not hasattr(request.state, 'user') or not request.state.user:
+        print("DEBUG: No user, redirecting to login")
+        return RedirectResponse("/login", status_code=302)
+
+    print(f"DEBUG: User role from state: {request.state.user_role}")
+
+    # Проверяем роль напрямую из request.state
+    if request.state.user_role not in ['teacher', 'admin']:
+        print(f"DEBUG: Access denied. Role: {request.state.user_role}")
+        return RedirectResponse("/", status_code=302)
+
+    print(f"DEBUG: Access granted for role: {request.state.user_role}")
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        # Получаем полные данные пользователя для шаблона
+        cursor.execute('''
+            SELECT id, email, full_name, role, profile_image
+            FROM users WHERE id = ? AND is_active = 1
+        ''', (request.state.user_id,))
+
+        user = cursor.fetchone()
+
+        if not user:
+            conn.close()
+            print("DEBUG: User not found in DB")
+            return RedirectResponse("/login", status_code=302)
+
+        user_dict = dict(user)
+        print(f"DEBUG: User from DB: {user_dict}")
+
+        # Получаем статистику
+        cursor.execute("SELECT COUNT(*) FROM artworks WHERE status = 'pending'")
+        pending_count = cursor.fetchone()[0] or 0
+
+        cursor.execute("SELECT COUNT(*) FROM artworks WHERE status = 'approved'")
+        approved_count = cursor.fetchone()[0] or 0
+
+        cursor.execute("SELECT COUNT(*) FROM artworks WHERE status = 'rejected'")
+        rejected_count = cursor.fetchone()[0] or 0
+
+        print(f"DEBUG: Stats - pending: {pending_count}, approved: {approved_count}, rejected: {rejected_count}")
+
+        # Работы на модерацию
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name, u.email as student_email
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.status = 'pending'
+            ORDER BY a.created_at DESC
+        ''')
+        pending_artworks = cursor.fetchall()
+
+        # Одобренные работы
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name, 
+                   m.full_name as moderator_name
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            LEFT JOIN users m ON a.approved_by = m.id
+            WHERE a.status = 'approved'
+            ORDER BY a.approved_at DESC
+            LIMIT 20
+        ''')
+        approved_artworks = cursor.fetchall()
+
+        # Отклоненные работы
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name,
+                   m.full_name as moderator_name
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            LEFT JOIN users m ON a.approved_by = m.id
+            WHERE a.status = 'rejected'
+            ORDER BY a.created_at DESC
+            LIMIT 20
+        ''')
+        rejected_artworks = cursor.fetchall()
+
+        conn.close()
+
+        # Конвертируем в словари
+        pending_list = [dict(artwork) for artwork in pending_artworks]
+        approved_list = [dict(artwork) for artwork in approved_artworks]
+        rejected_list = [dict(artwork) for artwork in rejected_artworks]
+
+        print(f"DEBUG: Found {len(pending_list)} pending artworks")
+
+        return templates.TemplateResponse("moderation.html", {
+            "request": request,
+            "current_user": user_dict,
+            "pending_count": pending_count,
+            "approved_count": approved_count,
+            "rejected_count": rejected_count,
+            "pending_artworks": pending_list,
+            "approved_artworks": approved_list,
+            "rejected_artworks": rejected_list
+        })
+
+    except Exception as e:
+        print(f"ERROR in moderation_page: {e}")
+        import traceback
+        traceback.print_exc()
+        return RedirectResponse("/", status_code=302)
+
+
+@app.post("/api/moderate/approve/{artwork_id}")
+async def approve_artwork(artwork_id: int, request: Request):
+    """Одобрить работу"""
     if not hasattr(request.state, 'user') or not request.state.user:
         raise HTTPException(status_code=401, detail="Требуется авторизация")
 
-    user_id = request.state.user_id
-    users = get_users()
-
-    # Находим пользователя
-    user = None
-    for u in users:
-        if u["id"] == user_id and u.get("is_active", True):
-            user = u.copy()
-            user.pop("password_hash", None)
-            break
-
-    if not user:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
-
-    return {"user": user}
-
-
-@app.get("/api/user/artworks")
-async def get_current_user_artworks(request: Request):
-    """Получить работы текущего пользователя для React"""
-    if not hasattr(request.state, 'user') or not request.state.user:
-        raise HTTPException(status_code=401, detail="Требуется авторизация")
-
-    user_id = request.state.user_id
-    artworks = get_artworks()
-
-    # Фильтруем работы пользователя
-    user_artworks = [a for a in artworks if a["student_id"] == user_id]
-
-    return {"artworks": user_artworks}
-
-
-@app.put("/api/user/profile")
-async def update_user_profile(
-        request: Request,
-        full_name: Optional[str] = None,
-        email: Optional[str] = None
-):
-    """Обновить профиль пользователя"""
-    if not hasattr(request.state, 'user') or not request.state.user:
-        raise HTTPException(status_code=401, detail="Требуется авторизация")
-
-    user_id = request.state.user_id
-    users = get_users()
-
-    # Находим и обновляем пользователя
-    updated = False
-    for user in users:
-        if user["id"] == user_id:
-            if full_name:
-                user["full_name"] = full_name
-            if email:
-                # Проверяем, что email не занят другим пользователем
-                if email != user["email"]:
-                    for other_user in users:
-                        if other_user["id"] != user_id and other_user["email"] == email:
-                            raise HTTPException(status_code=400, detail="Email уже занят")
-                    user["email"] = email
-            updated = True
-            break
-
-    if not updated:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
-
-    save_users(users)
-
-    # Возвращаем обновленного пользователя
-    for user in users:
-        if user["id"] == user_id:
-            safe_user = user.copy()
-            safe_user.pop("password_hash", None)
-            return {"user": safe_user}
-
-
-@app.delete("/api/artworks/{artwork_id}")
-async def delete_artwork(request: Request, artwork_id: int):
-    """Удалить работу"""
-    if not hasattr(request.state, 'user') or not request.state.user:
-        raise HTTPException(status_code=401, detail="Требуется авторизация")
-
-    user_id = request.state.user_id
-    user_role = request.state.user_role
-
-    artworks = get_artworks()
-
-    # Находим работу
-    artwork_to_delete = None
-    for artwork in artworks:
-        if artwork["id"] == artwork_id:
-            artwork_to_delete = artwork
-            break
-
-    if not artwork_to_delete:
-        raise HTTPException(status_code=404, detail="Работа не найдена")
-
-    # Проверяем права
-    if artwork_to_delete["student_id"] != user_id and user_role != "admin":
+    if request.state.user_role not in ['teacher', 'admin']:
         raise HTTPException(status_code=403, detail="Недостаточно прав")
 
-    # Удаляем файл
     try:
-        if artwork_to_delete["image_url"].startswith("/uploads/"):
-            file_path = artwork_to_delete["image_url"][1:]  # Убираем первый /
-            if os.path.exists(file_path):
-                os.remove(file_path)
-    except:
-        pass
+        conn = get_db_connection()
+        cursor = conn.cursor()
 
-    # Удаляем из базы
-    artworks = [a for a in artworks if a["id"] != artwork_id]
-    save_artworks(artworks)
+        # Проверяем существование работы
+        cursor.execute('''
+            SELECT * FROM artworks 
+            WHERE id = ? AND status = 'pending'
+        ''', (artwork_id,))
 
-    return {"message": "Работа удалена"}
+        artwork = cursor.fetchone()
+        if not artwork:
+            conn.close()
+            raise HTTPException(status_code=404, detail="Работа не найдена или уже проверена")
+
+        # Обновляем статус
+        cursor.execute('''
+            UPDATE artworks 
+            SET status = 'approved', 
+                approved_by = ?,
+                approved_at = datetime('now')
+            WHERE id = ?
+        ''', (request.state.user_id, artwork_id))
+
+        conn.commit()
+
+        # Получаем обновленные данные
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name, u.email
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.id = ?
+        ''', (artwork_id,))
+
+        updated_artwork = cursor.fetchone()
+        conn.close()
+
+        return {
+            "message": "Работа одобрена",
+            "artwork": dict(updated_artwork)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка: {str(e)}")
 
 
-# Маршрут для React профиля
-@app.get("/react-profile")
-async def react_profile_page(request: Request):
-    """Страница с React профилем"""
-    return FileResponse("client-profile/index.html")
+@app.post("/api/moderate/reject/{artwork_id}")
+async def reject_artwork(artwork_id: int, request: Request, data: dict = None):
+    """Отклонить работу"""
+    if not hasattr(request.state, 'user') or not request.state.user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+
+    if request.state.user_role not in ['teacher', 'admin']:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
+
+    try:
+        reason = data.get('reason', '') if data else ''
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        # Проверяем существование работы
+        cursor.execute('''
+            SELECT * FROM artworks 
+            WHERE id = ? AND status = 'pending'
+        ''', (artwork_id,))
+
+        artwork = cursor.fetchone()
+        if not artwork:
+            conn.close()
+            raise HTTPException(status_code=404, detail="Работа не найдена или уже проверена")
+
+        # Обновляем статус
+        cursor.execute('''
+            UPDATE artworks 
+            SET status = 'rejected', 
+                approved_by = ?,
+                rejection_reason = ?,
+                approved_at = datetime('now')
+            WHERE id = ?
+        ''', (request.state.user_id, reason, artwork_id))
+
+        conn.commit()
+        conn.close()
+
+        return {
+            "message": "Работа отклонена",
+            "artwork_id": artwork_id
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка: {str(e)}")
 
 
-# ... остальной код ...
-@app.on_event("startup")
-async def startup_event():
-    """Инициализация при запуске"""
-    init_database()
-    init_auth()
-    print("🚀 Student Gallery запущен!")
-    print("🔐 Система аутентификации активирована")
-    print("📁 База данных инициализирована")
-    print("📁 Файлы загрузок: uploads/artworks")
-    print("📁 Данные: data/")
+@app.get("/api/moderate/pending")
+async def get_pending_artworks(request: Request):
+    """Получить работы на модерацию (API)"""
+    if not hasattr(request.state, 'user') or not request.state.user:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+
+    if request.state.user_role not in ['teacher', 'admin']:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('''
+            SELECT a.*, u.full_name as student_name, u.email
+            FROM artworks a
+            JOIN users u ON a.student_id = u.id
+            WHERE a.status = 'pending'
+            ORDER BY a.created_at DESC
+        ''')
+
+        artworks = cursor.fetchall()
+        conn.close()
+
+        artworks_list = [dict(artwork) for artwork in artworks]
+
+        return {
+            "count": len(artworks_list),
+            "artworks": artworks_list
+        }
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка: {str(e)}")
